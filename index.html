@@ -157,22 +157,26 @@ function render(){
   });
   renderAdmin();
 }
+var adminBox = null, kidSel = null;
 function renderAdmin(){
-  adminEl.textContent = ""; loginLink.textContent = isParent ? "Log out" : "Parent login";
-  if(!isParent) return;
+  loginLink.textContent = isParent ? "Log out" : "Parent login";
+  if(!isParent){ adminEl.textContent = ""; adminBox = null; return; }
+  if(adminBox){ if(kidSel) kidSel.value = current; return; }
+  adminEl.textContent = "";
   var box = el("div", "box"); box.appendChild(el("h3", null, "Add a gift ✨"));
   var img = "";
-  var kid = document.createElement("select");
+  var kid = document.createElement("select"); kidSel = kid;
   Object.keys(KIDS).forEach(function(k){ var o = el("option", null, KIDS[k] + " " + k); o.value = k; if(k === current) o.selected = true; kid.appendChild(o); });
   function inp(ph, type){ var i = document.createElement("input"); i.placeholder = ph; if(type) i.type = type; return i; }
   var link = inp("Paste a shop link (https://…)", "url"), name = inp("Gift name"), price = inp("Price (optional)"), pic = inp("Picture address (optional)", "url");
   var note = document.createElement("textarea"); note.rows = 2; note.placeholder = "Size, colour, or why we’d love it (optional)";
   var msg = el("p", "hint", "Paste a link and I’ll fill in the name, price and picture for you. No picture? Right-click the product photo, copy its image address, and paste it into “Picture address”."), pv = el("div", "pv");
   var fetchBtn = el("button", "btn", "Fetch details ✨");
+  function save(){ try{ sessionStorage.setItem("draft", JSON.stringify({kid: kid.value, link: link.value, name: name.value, price: price.value, pic: pic.value, note: note.value, img: img})); }catch(e){} }
   function showImg(){
     pv.textContent = ""; if(!img) return;
     var p = el("img"); p.src = img; p.alt = ""; p.referrerPolicy = "no-referrer"; p.onerror = function(){ img = ""; pv.textContent = ""; };
-    var rm = el("button", "btn", "Remove picture"); rm.onclick = function(){ img = ""; pic.value = ""; showImg(); };
+    var rm = el("button", "btn", "Remove picture"); rm.onclick = function(){ img = ""; pic.value = ""; showImg(); save(); };
     pv.appendChild(p); pv.appendChild(rm);
   }
   var last = "";
@@ -184,24 +188,33 @@ function renderAdmin(){
     var r = await api("/api/preview?url=" + encodeURIComponent(l)); fetchBtn.disabled = false;
     if(!r.ok || !(r.data.title || r.data.image)){ msg.textContent = "Couldn’t read that shop page, so please type the details in yourself 💛"; return; }
     if(r.data.title) name.value = r.data.title; if(r.data.price) price.value = r.data.price;
-    img = r.data.image || ""; pic.value = img; showImg(); msg.textContent = "Got it! Check the details, then tap Add ✨";
+    img = r.data.image || ""; pic.value = img; showImg(); save(); msg.textContent = "Got it! Check the details, then tap Add ✨";
   }
   fetchBtn.onclick = function(){ pull(true); }; link.onchange = function(){ pull(); }; link.onpaste = function(){ setTimeout(pull, 80); };
-  pic.onchange = function(){ var v = pic.value.trim(); img = /^https:\/\//.test(v) ? v : ""; showImg(); };
+  pic.onchange = function(){ var v = pic.value.trim(); img = /^https:\/\//.test(v) ? v : ""; showImg(); save(); };
   var add = el("button", "btn pink", "Add to wish list");
   add.onclick = async function(){
     add.disabled = true;
     if(!name.value.trim() && /^https:\/\//.test(link.value.trim())) await pull(true);
     var n = name.value.trim(); if(!n){ msg.textContent = "Please type a gift name 💛"; add.disabled = false; return; }
     var r = await api("/api/items", "POST", {kid: kid.value, name: n, price: price.value, link: link.value, note: note.value, image: img});
-    showErr(!r.ok); current = kid.value; add.disabled = false; load();
+    add.disabled = false; showErr(!r.ok); if(!r.ok) return;
+    current = kid.value; name.value = price.value = link.value = pic.value = note.value = ""; img = ""; last = ""; showImg();
+    msg.textContent = "Added! 🎁"; try{ sessionStorage.removeItem("draft"); }catch(e){}
+    load();
   };
   var row = el("div", "row"); row.appendChild(link); row.appendChild(fetchBtn);
   [kid, row, msg, pv, name, price, pic, note, add].forEach(function(x){ box.appendChild(x); });
   var pk = el("button", "btn", peek ? "Hide bought gifts 🤫" : "Peek at what’s been bought 👀");
-  pk.style.marginTop = "10px"; pk.onclick = function(){ peek = !peek; render(); }; box.appendChild(pk);
+  pk.style.marginTop = "10px"; pk.onclick = function(){ peek = !peek; pk.textContent = peek ? "Hide bought gifts 🤫" : "Peek at what’s been bought 👀"; render(); }; box.appendChild(pk);
   box.appendChild(el("p", "hint", "Bought gifts are hidden from you by default to keep Christmas a surprise."));
-  adminEl.appendChild(box);
+  // restore an unfinished draft (e.g. if the phone reloaded the page)
+  try{
+    var d = JSON.parse(sessionStorage.getItem("draft") || "null");
+    if(d){ if(d.kid && KIDS[d.kid]){ kid.value = d.kid; current = d.kid; } link.value = d.link || ""; name.value = d.name || ""; price.value = d.price || ""; pic.value = d.pic || ""; note.value = d.note || ""; img = d.img || ""; last = link.value.trim(); showImg(); }
+  }catch(e){}
+  [kid, link, name, price, pic, note].forEach(function(x){ x.addEventListener("input", save); x.addEventListener("change", save); });
+  adminBox = box; adminEl.appendChild(box);
 }
 loginLink.onclick = async function(){
   if(isParent){ parentKey = ""; isParent = false; try{ sessionStorage.removeItem("pk"); }catch(e){} render(); return; }
