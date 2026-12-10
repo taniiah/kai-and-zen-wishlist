@@ -1,6 +1,23 @@
 const { cmd, isParent } = require("./_redis");
 const crypto = require("crypto");
 
+// Validate and tidy the fields a parent can set on a gift.
+function clean(b) {
+  const kid = b.kid === "Zen" ? "Zen" : b.kid === "Kai" ? "Kai" : null;
+  const name = String(b.name || "").trim().slice(0, 120);
+  if (!kid || !name) return null;
+  let link = String(b.link || "").trim().slice(0, 500);
+  if (link && !/^https:\/\//.test(link)) link = "";
+  let image = String(b.image || "").trim().slice(0, 500);
+  if (image && !/^https:\/\//.test(image)) image = "";
+  return {
+    kid, name,
+    price: String(b.price || "").trim().slice(0, 40),
+    link, image,
+    note: String(b.note || "").trim().slice(0, 300),
+  };
+}
+
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   try {
@@ -16,22 +33,22 @@ module.exports = async (req, res) => {
     if (!isParent(req)) return res.status(401).json({ error: "Parents only" });
 
     if (req.method === "POST") {
-      const b = req.body || {};
-      const kid = b.kid === "Zen" ? "Zen" : b.kid === "Kai" ? "Kai" : null;
-      const name = String(b.name || "").trim().slice(0, 120);
-      if (!kid || !name) return res.status(400).json({ error: "Missing name or child" });
-      let link = String(b.link || "").trim().slice(0, 500);
-      if (link && !/^https:\/\//.test(link)) link = "";
-      let image = String(b.image || "").trim().slice(0, 500);
-      if (image && !/^https:\/\//.test(image)) image = "";
-      const item = {
-        id: crypto.randomUUID(), kid, name,
-        price: String(b.price || "").trim().slice(0, 40),
-        link, image,
-        note: String(b.note || "").trim().slice(0, 300),
-        created: Date.now(),
-      };
+      const fields = clean(req.body || {});
+      if (!fields) return res.status(400).json({ error: "Missing name or child" });
+      const item = { id: crypto.randomUUID(), ...fields, created: Date.now() };
       await cmd(["HSET", "gift:items", item.id, JSON.stringify(item)]);
+      return res.status(200).json(item);
+    }
+
+    if (req.method === "PUT") {
+      // Edit an existing gift; keeps its id, order and "bought" tick.
+      const id = String(req.query.id || "");
+      const raw = await cmd(["HGET", "gift:items", id]);
+      if (!raw) return res.status(404).json({ error: "No such gift" });
+      const fields = clean(req.body || {});
+      if (!fields) return res.status(400).json({ error: "Missing name or child" });
+      const item = { ...JSON.parse(raw), ...fields };
+      await cmd(["HSET", "gift:items", id, JSON.stringify(item)]);
       return res.status(200).json(item);
     }
 
