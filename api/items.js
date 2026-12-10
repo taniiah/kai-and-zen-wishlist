@@ -22,10 +22,13 @@ module.exports = async (req, res) => {
       if (!kid || !name) return res.status(400).json({ error: "Missing name or child" });
       let link = String(b.link || "").trim().slice(0, 500);
       if (link && !/^https:\/\//.test(link)) link = "";
+      let image = String(b.image || "").trim().slice(0, 500);
+      if (image && !/^https:\/\//.test(image)) image = "";
       const item = {
         id: crypto.randomUUID(), kid, name,
         price: String(b.price || "").trim().slice(0, 40),
-        link, note: String(b.note || "").trim().slice(0, 300),
+        link, image,
+        note: String(b.note || "").trim().slice(0, 300),
         created: Date.now(),
       };
       await cmd(["HSET", "gift:items", item.id, JSON.stringify(item)]);
