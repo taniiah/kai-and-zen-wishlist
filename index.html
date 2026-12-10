@@ -151,20 +151,23 @@ function render(){
         if(!d.dataset.s){ d.dataset.s = 1; d.textContent = "Tap again to remove"; return; }
         var r = await api("/api/items?id=" + encodeURIComponent(i.id), "DELETE"); showErr(!r.ok); load();
       };
+      var ed = el("button", "btn", "✏️ Edit");
+      ed.onclick = function(){ if(editHook) editHook(i); };
+      acts.insertBefore(ed, acts.firstChild);
       acts.appendChild(d);
     }
     card.appendChild(acts); listEl.appendChild(card);
   });
   renderAdmin();
 }
-var adminBox = null, kidSel = null;
+var adminBox = null, kidSel = null, editHook = null;
 function renderAdmin(){
   loginLink.textContent = isParent ? "Log out" : "Parent login";
-  if(!isParent){ adminEl.textContent = ""; adminBox = null; return; }
+  if(!isParent){ adminEl.textContent = ""; adminBox = null; editHook = null; return; }
   if(adminBox){ if(kidSel) kidSel.value = current; return; }
   adminEl.textContent = "";
-  var box = el("div", "box"); box.appendChild(el("h3", null, "Add a gift ✨"));
-  var img = "";
+  var box = el("div", "box"), heading = el("h3", null, "Add a gift ✨"); box.appendChild(heading);
+  var img = "", editId = null;
   var kid = document.createElement("select"); kidSel = kid;
   Object.keys(KIDS).forEach(function(k){ var o = el("option", null, KIDS[k] + " " + k); o.value = k; if(k === current) o.selected = true; kid.appendChild(o); });
   function inp(ph, type){ var i = document.createElement("input"); i.placeholder = ph; if(type) i.type = type; return i; }
@@ -172,7 +175,7 @@ function renderAdmin(){
   var note = document.createElement("textarea"); note.rows = 2; note.placeholder = "Size, colour, or why we’d love it (optional)";
   var msg = el("p", "hint", "Paste a link and I’ll fill in the name, price and picture for you. No picture? Right-click the product photo, copy its image address, and paste it into “Picture address”."), pv = el("div", "pv");
   var fetchBtn = el("button", "btn", "Fetch details ✨");
-  function save(){ try{ sessionStorage.setItem("draft", JSON.stringify({kid: kid.value, link: link.value, name: name.value, price: price.value, pic: pic.value, note: note.value, img: img})); }catch(e){} }
+  function save(){ if(editId) return; try{ sessionStorage.setItem("draft", JSON.stringify({kid: kid.value, link: link.value, name: name.value, price: price.value, pic: pic.value, note: note.value, img: img})); }catch(e){} }
   function showImg(){
     pv.textContent = ""; if(!img) return;
     var p = el("img"); p.src = img; p.alt = ""; p.referrerPolicy = "no-referrer"; p.onerror = function(){ img = ""; pv.textContent = ""; };
@@ -193,18 +196,32 @@ function renderAdmin(){
   fetchBtn.onclick = function(){ pull(true); }; link.onchange = function(){ pull(); }; link.onpaste = function(){ setTimeout(pull, 80); };
   pic.onchange = function(){ var v = pic.value.trim(); img = /^https:\/\//.test(v) ? v : ""; showImg(); save(); };
   var add = el("button", "btn pink", "Add to wish list");
+  var cancelBtn = el("button", "btn", "Cancel edit"); cancelBtn.style.display = "none"; cancelBtn.style.marginLeft = "8px";
+  function resetForm(){
+    name.value = price.value = link.value = pic.value = note.value = ""; img = ""; last = ""; showImg();
+    editId = null; add.textContent = "Add to wish list"; cancelBtn.style.display = "none"; heading.textContent = "Add a gift ✨";
+    try{ sessionStorage.removeItem("draft"); }catch(e){}
+  }
+  cancelBtn.onclick = function(){ resetForm(); msg.textContent = "Edit cancelled."; };
+  editHook = function(i){
+    editId = i.id; kid.value = i.kid; link.value = i.link || ""; last = link.value.trim(); name.value = i.name || ""; price.value = i.price || ""; pic.value = i.image || ""; img = i.image || ""; note.value = i.note || "";
+    showImg(); add.textContent = "Save changes ✓"; cancelBtn.style.display = ""; heading.textContent = "Edit gift ✏️";
+    msg.textContent = "Change whatever you need, then tap Save changes.";
+    box.scrollIntoView({behavior: "smooth", block: "start"});
+  };
   add.onclick = async function(){
     add.disabled = true;
     if(!name.value.trim() && /^https:\/\//.test(link.value.trim())) await pull(true);
     var n = name.value.trim(); if(!n){ msg.textContent = "Please type a gift name 💛"; add.disabled = false; return; }
-    var r = await api("/api/items", "POST", {kid: kid.value, name: n, price: price.value, link: link.value, note: note.value, image: img});
+    var body = {kid: kid.value, name: n, price: price.value, link: link.value, note: note.value, image: img};
+    var r = editId ? await api("/api/items?id=" + encodeURIComponent(editId), "PUT", body) : await api("/api/items", "POST", body);
     add.disabled = false; showErr(!r.ok); if(!r.ok) return;
-    current = kid.value; name.value = price.value = link.value = pic.value = note.value = ""; img = ""; last = ""; showImg();
-    msg.textContent = "Added! 🎁"; try{ sessionStorage.removeItem("draft"); }catch(e){}
+    var wasEdit = !!editId; current = kid.value; resetForm();
+    msg.textContent = wasEdit ? "Saved! ✓" : "Added! 🎁";
     load();
   };
   var row = el("div", "row"); row.appendChild(link); row.appendChild(fetchBtn);
-  [kid, row, msg, pv, name, price, pic, note, add].forEach(function(x){ box.appendChild(x); });
+  [kid, row, msg, pv, name, price, pic, note, add, cancelBtn].forEach(function(x){ box.appendChild(x); });
   var pk = el("button", "btn", peek ? "Hide bought gifts 🤫" : "Peek at what’s been bought 👀");
   pk.style.marginTop = "10px"; pk.onclick = function(){ peek = !peek; pk.textContent = peek ? "Hide bought gifts 🤫" : "Peek at what’s been bought 👀"; render(); }; box.appendChild(pk);
   box.appendChild(el("p", "hint", "Bought gifts are hidden from you by default to keep Christmas a surprise."));
